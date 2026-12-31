@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>My favorite</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{
+  --bg:var(--tg-theme-bg-color,#fff);--bg2:var(--tg-theme-secondary-bg-color,#eff1f4);
+  --text:var(--tg-theme-text-color,#15181c);--hint:var(--tg-theme-hint-color,#6f7985);
+  --accent:var(--tg-theme-button-color,#2a86d1);--on:var(--tg-theme-button-text-color,#fff);
+  --danger:var(--tg-theme-destructive-text-color,#d43c3c);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  display:flex;flex-direction:column;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header{display:flex;align-items:center;background:var(--bg2);flex:none}
+#tabs{display:flex;gap:6px;overflow-x:auto;flex:1;padding:10px 4px 10px 12px;scrollbar-width:none}
+#tabs::-webkit-scrollbar{display:none}
+.tab{flex:none;height:38px;padding:0 15px;border-radius:19px;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.tab.on{background:var(--accent);color:var(--on)}
+.tab.over{outline:3px solid var(--accent);outline-offset:-1px;background:var(--bg);color:var(--text)}
+#more{flex:none;width:48px;height:48px;font-size:24px;line-height:1}
+main{flex:1;overflow-y:auto;padding:18px 10px calc(100px + env(safe-area-inset-bottom))}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:18px 4px}
+.tile{display:flex;flex-direction:column;align-items:center;gap:7px;min-width:0;padding:2px;border-radius:14px}
+.tile.lift{opacity:.3}
+.ico{width:60px;height:60px;border-radius:17px;display:grid;place-items:center;color:#fff;font-size:26px;font-weight:600;position:relative;overflow:hidden;flex:none}
+.ico img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.lbl{font-size:12.5px;line-height:1.25;text-align:center;width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.ghost{position:fixed;z-index:50;pointer-events:none;transform:scale(1.12);left:0;top:0}
+#empty{text-align:center;color:var(--hint);padding:56px 24px}
+#empty b{display:block;color:var(--text);font-size:18px;margin-bottom:6px}
+#add{position:fixed;right:18px;bottom:calc(20px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:50%;background:var(--accent);color:var(--on);font-size:32px;line-height:1;box-shadow:0 4px 14px #0004}
+#shade{position:fixed;inset:0;background:#0007;z-index:20;display:flex;align-items:flex-end;justify-content:center}
+#sheet{background:var(--bg);width:100%;max-width:520px;max-height:88%;overflow:auto;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
+#sheet h2{font-size:18px;margin:0 0 12px;overflow-wrap:anywhere}
+.row{display:block;width:100%;text-align:left;padding:13px 4px;min-height:48px;border-top:1px solid var(--bg2)}
+.row:disabled{opacity:.35}
+.row.danger{color:var(--danger)}
+label{display:block;font-size:14px;color:var(--hint);margin-bottom:14px}
+input,textarea,select{display:block;width:100%;margin-top:5px;padding:12px;font:16px/1.4 inherit;font-family:inherit;font-size:16px;color:var(--text);background:var(--bg2);border:0;border-radius:11px;-webkit-user-select:text;user-select:text}
+textarea{height:112px;resize:none}
+.go{width:100%;height:50px;border-radius:12px;background:var(--accent);color:var(--on);font-weight:600}
+.err{color:var(--danger);font-size:14px;margin:0 0 12px}
+.note{color:var(--hint);font-size:14px;margin:0 0 14px}
+#toast{position:fixed;left:14px;right:90px;bottom:calc(24px + env(safe-area-inset-bottom));z-index:15;background:#22282f;color:#fff;border-radius:12px;padding:13px 15px;display:flex;gap:14px;align-items:center;font-size:14.5px}
+#toast span{flex:1}
+#toast button{color:#7cc4ff;font-weight:600;padding:4px}
+</style>
+</head>
+<body>
+<header><div id="tabs"></div><button id="more" aria-label="Меню">⋯</button></header>
+<main><div id="grid"></div><div id="empty" hidden></div></main>
+<button id="add" aria-label="Добавить канал">+</button>
+<div id="shade" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="status" hidden><span></span><button></button></div>
+<script>
+'use strict';
+const tg = window.Telegram && Telegram.WebApp;
+const inTg = !!(tg && tg.initData);
+const ver = v => inTg && tg.isVersionAtLeast(v);
+const $ = id => document.getElementById(id);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const buzz = () => { if (ver('6.1')) tg.HapticFeedback.impactOccurred('medium'); };
+
+/* ---------- Хранение: облако Telegram, а вне Telegram — браузер ---------- */
+const cloud = ver('6.9');
+const call = (m, ...a) => new Promise((ok, no) => {
+  const t = setTimeout(() => no(new Error('timeout')), 12000);
+  tg.CloudStorage[m](...a, (e, r) => { clearTimeout(t); e ? no(new Error(e)) : ok(r); });
+});
+const kv = {
+  async get(keys) {
+    if (cloud) return call('getItems', keys);
+    const o = {}; for (const k of keys) o[k] = localStorage.getItem('mf_' + k) || ''; return o;
+  },
+  async set(k, v) { if (cloud) await call('setItem', k, v); else localStorage.setItem('mf_' + k, v); }
+};
+const PART = 1800;            // запас к лимиту Telegram 4096 на одно значение
+let S = { tabs: [], items: [] }, slot = 'b', ready = false, cur = 'all';
+
+async function load() {
+  const { meta } = await kv.get(['meta']);
+  if (!meta) return { d: { tabs: [], items: [] }, s: 'b' };
+  const m = JSON.parse(meta), keys = Array.from({ length: m.n }, (_, i) => m.s + '_' + i);
+  const parts = {};
+  for (let i = 0; i < keys.length; i += 50) Object.assign(parts, await kv.get(keys.slice(i, i + 50)));
+  const d = JSON.parse(keys.map(k => parts[k]).join(''));
+  return { d, s: m.s };
+}
+// Пишем в свободный слот и только потом переключаем meta: обрыв связи не портит старый список
+let dirty = false, saving = false;
+async function save() {
+  dirty = true;
+  if (saving) return;
+  saving = true;
+  try {
+    while (dirty) {
+      dirty = false;
+      const j = JSON.stringify(S), next = slot === 'a' ? 'b' : 'a', n = Math.ceil(j.length / PART);
+      for (let i = 0; i < n; i++) await kv.set(next + '_' + i, j.slice(i * PART, (i + 1) * PART));
+      await kv.set('meta', JSON.stringify({ s: next, n }));
+      slot = next;
+    }
+  } catch (e) { dirty = true; toast('Не удалось сохранить. Проверьте связь.', 'Повторить', save, true); }
+  saving = false;
+}
+
+/* ---------- Разбор ссылок ---------- */
+function parse(raw, bare) {
+  let s = raw.trim().replace(/[,;]+$/, ''), m;
+  if ((m = s.match(/^tg:\/\/resolve\?(?:.*&)?domain=(\w+)/i))) s = '@' + m[1];
+  if ((m = s.match(/^@([a-z]\w{3,31})$/i)) || (bare && (m = s.match(/^([a-z]\w{3,31})$/i))))
+    return { url: 'https://t.me/' + m[1], user: m[1] };
+  if ((m = s.match(/^(?:https?:\/\/)?([a-z]\w{3,31})\.t\.me\/?/i)) && !/^www$/i.test(m[1]))
+    return { url: 'https://t.me/' + m[1], user: m[1] };
+  m = s.match(/^(?:https?:\/\/)?(?:www\.)?(?:t|telegram)\.me\/([^?#]+)/i);
+  if (!m) return null;
+  const p = m[1].split('/').filter(Boolean);
+  if (/^s$/i.test(p[0]) && p[1]) p.shift();
+  if (/^c$/i.test(p[0]) && /^\d+$/.test(p[1] || '')) return { url: `https://t.me/c/${p[1]}/${/^\d+$/.test(p[2] || '') ? p[2] : 1}`, key: 'c' + p[1] };
+  if (/^joinchat$/i.test(p[0]) && /^[\w-]+$/.test(p[1] || '')) return { url: 'https://t.me/+' + p[1] };
+  if (/^\+[\w-]+$/.test(p[0] || '')) return { url: 'https://t.me/' + p[0] };
+  if (/^[a-z]\w{3,31}$/i.test(p[0] || '')) return { url: 'https://t.me/' + p[0], user: p[0] };
+  return null;
+}
+const keyOf = p => p.key || (p.user ? p.user.toLowerCase() : p.url);
+function parseList(text) {
+  const good = [], bad = [];
+  for (const line of text.split('\n').map(x => x.trim()).filter(Boolean)) {
+    const w = line.split(/[\s,;]+/).filter(Boolean);
+    const all = w.map(x => parse(x, false));
+    if (w.length > 1 && all.every(Boolean)) { good.push(...all); continue; }
+    const p = parse(w[0] || '', w.length === 1);
+    if (!p) { bad.push(line); continue; }
+    p.name = line.slice(line.indexOf(w[0]) + w[0].length).replace(/^[\s,;:—–-]+/, '');
+    good.push(p);
+  }
+  return { good, bad };
+}
+
+/* ---------- Экран ---------- */
+const COLORS = ['#c8553d', '#b7791f', '#4f8a3c', '#26897f', '#2f77b8', '#6a5fb5', '#a84f86'];
+const visible = () => cur === 'all' ? S.items : S.items.filter(i => i.tab === cur);
+function render() {
+  if (cur !== 'all' && !S.tabs.some(t => t.id === cur)) cur = 'all';
+  const T = $('tabs'), sl = T.scrollLeft; T.textContent = '';
+  for (const t of [{ id: 'all', name: 'Все' }, ...S.tabs]) {
+    const b = el('button', 'tab' + (t.id === cur ? ' on' : ''), t.name);
+    b.dataset.tab = t.id;
+    b.onclick = () => { if (skipClick) return; cur = t.id; render(); $('tabs').querySelector('.on').scrollIntoView({ inline: 'nearest', block: 'nearest' }); };
+    T.append(b);
+  }
+  const plus = el('button', 'tab', '+ Тема'); plus.onclick = () => tabForm(); T.append(plus);
+  T.scrollLeft = sl;
+  const G = $('grid'); G.textContent = '';
+  const list = visible(); list.forEach(i => G.append(tile(i)));
+  const E = $('empty'); E.hidden = !!list.length; E.textContent = '';
+  if (!list.length) E.append(el('b', '', cur === 'all' ? 'Здесь будут ваши каналы' : 'В этой теме пока пусто'),
+    cur === 'all' ? 'Нажмите + и вставьте ссылку на канал или @имя.' : 'Нажмите + или перетащите сюда ярлык из «Все».');
+}
+function tile(i) {
+  const b = el('button', 'tile'); b.dataset.id = i.id;
+  const ic = el('div', 'ico', [...i.name.replace(/^@/, '')][0]?.toUpperCase() || '?');
+  let h = 0; for (const c of i.url) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  ic.style.background = COLORS[h % COLORS.length];
+  if (i.user) {
+    const im = new Image(); im.alt = ''; im.draggable = false; im.hidden = true;
+    im.onload = () => { if (im.naturalWidth > 20) im.hidden = false; };
+    im.src = 'https://t.me/i/userpic/320/' + i.user + '.jpg';
+    ic.append(im);
+  }
+  b.append(ic, el('div', 'lbl', i.name));
+  b.onclick = () => { if (!skipClick) openCh(i); };
+  return b;
+}
+function openCh(i) { if (inTg) tg.openTelegramLink(i.url); else window.open(i.url, '_blank', 'noopener'); }
+
+/* ---------- Изменения с отменой ---------- */
+function change(fn, msg) {
+  const old = JSON.stringify(S); fn(); render(); save();
+  if (msg) toast(msg, 'Отменить', () => { S = JSON.parse(old); render(); save(); });
+}
+let tt;
+function toast(msg, act, fn, keep) {
+  clearTimeout(tt); const t = $('toast'), b = t.lastElementChild;
+  t.firstElementChild.textContent = msg; b.hidden = !act; b.textContent = act || '';
+  b.onclick = () => { t.hidden = true; fn(); }; t.hidden = false;
+  if (!keep) tt = setTimeout(() => t.hidden = true, 5000);
+}
+
+/* ---------- Нижние панели ---------- */
+function sheet(title, ...kids) {
+  const s = $('sheet'); s.textContent = ''; s.append(el('h2', '', title), ...kids); s.scrollTop = 0;
+  $('shade').hidden = false; if (ver('6.1')) tg.BackButton.show();
+}
+function closeSheet() { $('shade').hidden = true; if (ver('6.1')) tg.BackButton.hide(); }
+$('shade').onclick = e => { if (e.target === $('shade') && !skipClick) closeSheet(); };
+addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+const row = (text, fn, o = {}) => { const b = el('button', 'row' + (o.danger ? ' danger' : ''), text); b.disabled = !!o.off; b.onclick = () => { if (skipClick) return; closeSheet(); fn(); }; return b; };
+const field = (text, input) => { const l = el('label', '', text); l.append(input); return l; };
+const inp = (v = '', ph = '', max = 60) => { const i = el('input'); i.value = v; i.placeholder = ph; i.maxLength = max; return i; };
+function form(title, btn, submit, ...kids) {
+  const f = el('form'), err = el('p', 'err'), b = el('button', 'go', btn); err.hidden = true;
+  f.append(...kids, err, b);
+  f.onsubmit = e => { e.preventDefault(); const m = submit(); if (m) { err.textContent = m; err.hidden = false; } };
+  sheet(title, f);
+}
+function tabSelect(v) {
+  const s = el('select');
+  for (const t of [{ id: '', name: 'Без темы' }, ...S.tabs]) { const o = el('option', '', t.name); o.value = t.id; s.append(o); }
+  s.value = v || ''; return s;
+}
+function addForm() {
+  const ta = el('textarea'); ta.placeholder = '@durov\nhttps://t.me/telegram Новости Telegram'; ta.autocapitalize = 'off'; ta.spellcheck = false;
+  const sel = tabSelect(cur === 'all' ? '' : cur);
+  form('Добавить каналы', 'Добавить', () => {
+    const { good, bad } = parseList(ta.value);
+    if (!good.length && !bad.length) return 'Вставьте хотя бы одну ссылку.';
+    const have = new Set(S.items.map(keyOf)), fresh = [];
+    for (const p of good) { const k = keyOf(p); if (!have.has(k)) { have.add(k); fresh.push(p); } }
+    const dup = good.length - fresh.length;
+    if (fresh.length) change(() => fresh.forEach(p => {
+      const i = { id: uid(), name: (p.name || (p.user ? '@' + p.user : 'Закрытый канал')).slice(0, 60), url: p.url, tab: sel.value || null };
+      if (p.user) i.user = p.user; if (p.key) i.key = p.key; S.items.push(i);
+    }));
+    if (bad.length) { ta.value = bad.join('\n'); return `${fresh.length ? 'Добавлено: ' + fresh.length + '. ' : ''}Не похоже на ссылку канала — исправьте строки выше.`; }
+    if (!fresh.length) return 'Уже есть в списке.';
+    closeSheet(); toast('Добавлено: ' + fresh.length + (dup ? ', уже были: ' + dup : ''));
+  }, field('Ссылки или @имена, по одной в строке. После ссылки можно дописать своё название', ta), field('Тема', sel));
+  ta.focus();
+}
+function itemMenu(i) {
+  sheet(i.name,
+    row('Открыть канал', () => openCh(i)),
+    row('Переименовать', () => { const n = inp(i.name); form('Название ярлыка', 'Сохранить', () => { const v = n.value.trim(); if (!v) return 'Введите название.'; closeSheet(); change(() => S.items.find(x => x.id === i.id).name = v); }, field('Название видите только вы', n)); n.focus(); }),
+    row('Перенести в тему', () => sheet('Перенести в тему', ...[{ id: null, name: 'Без темы' }, ...S.tabs].map(t => row((t.id === i.tab ? '✓ ' : '') + t.name, () => moveTo(i.id, t.id))), row('+ Новая тема', () => tabForm(null, id => moveTo(i.id, id))))),
+    row('Удалить ярлык', () => change(() => S.items = S.items.filter(x => x.id !== i.id), 'Ярлык удалён'), { danger: true }));
+}
+function moveTo(id, tab) {
+  const i = S.items.find(x => x.id === id); if (!i || i.tab === tab) return;
+  const t = S.tabs.find(x => x.id === tab);
+  change(() => i.tab = tab, t ? `Перенесено в «${t.name}»` : 'Убрано из темы');
+}
+function tabForm(t, then) {
+  const n = inp(t ? t.name : '', 'Например, Новости', 30);
+  form(t ? 'Название темы' : 'Новая тема', t ? 'Сохранить' : 'Создать', () => {
+    const v = n.value.trim(); if (!v) return 'Введите название.';
+    if (S.tabs.some(x => x.name.toLowerCase() === v.toLowerCase() && x.id !== (t && t.id))) return 'Такая тема уже есть.';
+    closeSheet();
+    if (t) change(() => S.tabs.find(x => x.id === t.id).name = v);
+    else { const id = uid(); change(() => { S.tabs.push({ id, name: v }); if (!then) cur = id; }); if (then) then(id); $('tabs').scrollLeft = 1e5; }
+  }, field('Название', n)); n.focus();
+}
+function tabRows(t) {
+  const k = S.tabs.findIndex(x => x.id === t.id);
+  const shift = d => () => change(() => { const [x] = S.tabs.splice(k, 1); S.tabs.splice(k + d, 0, x); });
+  return [row('Переименовать тему', () => tabForm(t)), row('Сдвинуть тему влево', shift(-1), { off: k === 0 }), row('Сдвинуть тему вправо', shift(1), { off: k === S.tabs.length - 1 }),
+    row('Удалить тему', () => change(() => { S.tabs = S.tabs.filter(x => x.id !== t.id); S.items.forEach(i => { if (i.tab === t.id) i.tab = null; }); }, 'Тема удалена, каналы остались во «Все»'), { danger: true })];
+}
+// Новый порядок видимых ярлыков ложится на их же места в общем списке
+function reorder(ids) {
+  const map = new Map(S.items.map(i => [i.id, i])), set = new Set(ids); let n = 0;
+  S.items = S.items.map(i => set.has(i.id) ? map.get(ids[n++]) : i);
+}
+$('more').onclick = () => {
+  if (!ready) return;
+  const t = S.tabs.find(x => x.id === cur), rows = [
+    row('Сортировать по алфавиту', () => change(() => reorder([...visible()].sort((a, b) => a.name.replace(/^@/, '').localeCompare(b.name.replace(/^@/, ''), 'ru', { numeric: true, sensitivity: 'base' })).map(i => i.id)), 'Отсортировано'), { off: visible().length < 2 })];
+  if (t) rows.push(...tabRows(t));
+  if (ver('8.0')) rows.push(row('Вынести на экран телефона', () => tg.addToHomeScreen()));
+  rows.push(row('Подсказка', () => sheet('Как пользоваться', ...['Нажмите на ярлык — откроется канал.', 'Удержите ярлык и отпустите — меню: переименовать, перенести, удалить.', 'Удержите и ведите пальцем — ярлык меняет место. Доведите до темы вверху — он перейдёт в неё.', 'Удержите тему — её меню.', 'Закрытый канал: скопируйте ссылку на любой его пост и вставьте сюда.'].map(x => el('p', 'note', x)))));
+  sheet(t ? t.name : 'Все каналы', ...rows);
+};
+$('add').onclick = () => { if (ready) addForm(); };
+
+/* ---------- Удержание и перетаскивание ---------- */
+let P = null, skipClick = false;
+const quiet = () => { skipClick = true; setTimeout(() => skipClick = false, 350); };
+document.addEventListener('pointerdown', e => {
+  if (P || !ready || e.button || !e.isPrimary) return;
+  const t = e.target.closest('.tile,.tab[data-tab]'); if (!t || t.dataset.tab === 'all') return;
+  P = { t, id: t.dataset.id, x: e.clientX, y: e.clientY, pid: e.pointerId, lifted: false };
+  P.timer = setTimeout(() => { P.lifted = true; buzz(); if (P.id) t.classList.add('lift'); }, 380);
+});
+document.addEventListener('pointermove', e => {
+  if (!P || e.pointerId !== P.pid) return;
+  const far = Math.hypot(e.clientX - P.x, e.clientY - P.y) > 9;
+  if (!P.lifted) { if (far) drop(); return; }
+  if (!P.id) return;
+  if (!P.ghost) {
+    if (!far) return;
+    const r = P.t.getBoundingClientRect();
+    P.ghost = P.t.cloneNode(true); P.ghost.classList.remove('lift'); P.ghost.classList.add('ghost'); P.ghost.style.width = r.width + 'px';
+    P.dx = P.x - r.left; P.dy = P.y - r.top; document.body.append(P.ghost);
+    P.seq = visible().map(i => i.id); P.start = P.seq.join(); P.scroll = setInterval(edge, 16);
+  }
+  P.cx = e.clientX; P.cy = e.clientY; follow();
+});
+function follow() {
+  P.ghost.style.left = P.cx - P.dx + 'px'; P.ghost.style.top = P.cy - P.dy + 'px';
+  const hit = document.elementFromPoint(P.cx, P.cy), tab = hit && hit.closest('.tab[data-tab]'), tl = hit && hit.closest('.tile');
+  document.querySelectorAll('.tab.over').forEach(x => x.classList.remove('over')); P.tab = null;
+  if (tab && tab.dataset.tab !== 'all' && tab.dataset.tab !== cur) { tab.classList.add('over'); P.tab = tab.dataset.tab; }
+  else if (tl && tl !== P.t) {
+    const to = P.seq.indexOf(tl.dataset.id); P.seq.splice(P.seq.indexOf(P.id), 1); P.seq.splice(to, 0, P.id);
+    for (const c of $('grid').children) c.style.order = P.seq.indexOf(c.dataset.id);
+  }
+}
+function edge() {
+  const m = document.querySelector('main'), r = m.getBoundingClientRect(), T = $('tabs');
+  if (P.cy < r.top) { if (P.cx < 40) T.scrollLeft -= 7; else if (P.cx > innerWidth - 80) T.scrollLeft += 7; else return; }
+  else if (P.cy < r.top + 36) m.scrollTop -= 7; else if (P.cy > r.bottom - 60) m.scrollTop += 7; else return;
+  follow();
+}
+function drop() {
+  const p = P; P = null; if (!p) return null;
+  clearTimeout(p.timer); clearInterval(p.scroll); p.t.classList.remove('lift'); if (p.ghost) p.ghost.remove();
+  document.querySelectorAll('.tab.over').forEach(x => x.classList.remove('over')); return p;
+}
+document.addEventListener('pointerup', e => {
+  if (!P || e.pointerId !== P.pid) return;
+  const p = drop(); if (!p.lifted) return;
+  quiet();
+  if (p.ghost) { if (p.tab) moveTo(p.id, p.tab); else if (p.seq.join() !== p.start) change(() => reorder(p.seq)); else render(); }
+  else if (p.id) itemMenu(S.items.find(i => i.id === p.id));
+  else { const t = S.tabs.find(x => x.id === p.t.dataset.tab); sheet(t.name, ...tabRows(t)); }
+});
+document.addEventListener('pointercancel', () => { const p = drop(); if (p && p.ghost) render(); });
+document.addEventListener('touchmove', e => { if (P && P.lifted) e.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', e => {
+  const t = e.target.closest('.tile,.tab[data-tab]'); if (!t) return; e.preventDefault();
+  if (e.pointerType === 'touch' || P || !ready) return;
+  if (t.dataset.id) itemMenu(S.items.find(i => i.id === t.dataset.id));
+  else { const x = S.tabs.find(y => y.id === t.dataset.tab); if (x) sheet(x.name, ...tabRows(x)); }
+});
+
+/* ---------- Запуск ---------- */
+async function start() {
+  const E = $('empty'); E.hidden = false; E.textContent = 'Загрузка…';
+  try { const r = await load(); S = r.d; slot = r.s; ready = true; render(); }
+  catch (e) { E.textContent = ''; const b = el('button', 'go', 'Повторить'); b.onclick = start; E.append(el('b', '', 'Не удалось загрузить список'), 'Ничего не потеряно. Проверьте связь.', el('p'), b); }
+}
+// Вернулись в приложение: подтянуть изменения с другого устройства
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !ready || saving || dirty || P || !$('shade').hidden) return;
+  const before = JSON.stringify(S);
+  try { const r = await load(); if (saving || dirty || P || JSON.stringify(S) !== before) return; slot = r.s; if (JSON.stringify(r.d) !== before) { S = r.d; render(); } } catch (e) {}
+});
+if (inTg) {
+  tg.ready(); tg.expand();
+  if (ver('6.1')) { tg.BackButton.onClick(closeSheet); tg.setHeaderColor('secondary_bg_color'); }
+  if (ver('7.7')) tg.disableVerticalSwipes();
+}
+start();
+</script>
+</body>
+</html>
