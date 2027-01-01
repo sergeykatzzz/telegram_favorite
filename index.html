@@ -27,6 +27,13 @@ header{display:flex;align-items:center;background:var(--bg2);flex:none}
 .tab.over{outline:3px solid var(--accent);outline-offset:-1px;background:var(--bg);color:var(--text)}
 #more{flex:none;width:48px;height:48px;font-size:24px;line-height:1}
 main{flex:1;overflow-y:auto;padding:18px 10px calc(100px + env(safe-area-inset-bottom))}
+main{background-size:cover;background-position:center}
+main.lite{color:#15181c}main.lite #empty,main.lite #empty b{color:#15181c}
+main.dark{color:#fff}main.dark #empty,main.dark #empty b{color:#fff}
+main.photo .lbl,main.photo #empty{text-shadow:0 1px 3px #000c,0 0 2px #0009}
+#bgs{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:0 0 16px}
+#bgs button{height:64px;border-radius:14px;border:1px solid #8884}
+#bgs button[aria-pressed=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 5px var(--accent)}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:18px 4px}
 .tile{display:flex;flex-direction:column;align-items:center;gap:7px;min-width:0;padding:2px;border-radius:14px}
 .tile.lift{opacity:.3}
@@ -49,6 +56,10 @@ textarea{height:112px;resize:none}
 .go{width:100%;height:50px;border-radius:12px;background:var(--accent);color:var(--on);font-weight:600}
 .err{color:var(--danger);font-size:14px;margin:0 0 12px}
 .note{color:var(--hint);font-size:14px;margin:0 0 14px}
+#pick{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin:0 0 16px}
+#pick button{height:44px;border-radius:12px;border:3px solid var(--bg)}
+#pick button[aria-pressed=true]{box-shadow:0 0 0 3px var(--accent)}
+.big{margin:0 auto 16px}
 #toast{position:fixed;left:14px;right:90px;bottom:calc(24px + env(safe-area-inset-bottom));z-index:15;background:#22282f;color:#fff;border-radius:12px;padding:13px 15px;display:flex;gap:14px;align-items:center;font-size:14.5px}
 #toast span{flex:1}
 #toast button{color:#7cc4ff;font-weight:600;padding:4px}
@@ -59,6 +70,7 @@ textarea{height:112px;resize:none}
 <main><div id="grid"></div><div id="empty" hidden></div></main>
 <button id="add" aria-label="Добавить канал">+</button>
 <div id="shade" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
+<input id="file" type="file" accept="image/*" hidden>
 <div id="toast" role="status" hidden><span></span><button></button></div>
 <script>
 'use strict';
@@ -81,7 +93,9 @@ const kv = {
     if (cloud) return call('getItems', keys);
     const o = {}; for (const k of keys) o[k] = localStorage.getItem('mf_' + k) || ''; return o;
   },
-  async set(k, v) { if (cloud) await call('setItem', k, v); else localStorage.setItem('mf_' + k, v); }
+  async set(k, v) { if (cloud) await call('setItem', k, v); else localStorage.setItem('mf_' + k, v); },
+  async keys() { return cloud ? call('getKeys') : Object.keys(localStorage).filter(k => k.startsWith('mf_')).map(k => k.slice(3)); },
+  async del(ks) { if (cloud) await call('removeItems', ks); else ks.forEach(k => localStorage.removeItem('mf_' + k)); }
 };
 const PART = 1800;            // запас к лимиту Telegram 4096 на одно значение
 let S = { tabs: [], items: [] }, slot = 'b', ready = false, cur = 'all';
@@ -111,6 +125,70 @@ async function save() {
     }
   } catch (e) { dirty = true; toast('Не удалось сохранить. Проверьте связь.', 'Повторить', save, true); }
   saving = false;
+}
+
+/* ---------- Свои картинки: каждая хранится отдельно от списка ---------- */
+const IMG = 4000, pics = new Map(), asked = new Set();   // до 3 частей на картинку
+const picKeys = m => Array.from({ length: m.n }, (_, i) => `img_${m.id}_${i}`);
+async function needPics() {
+  const want = [S.bg && S.bg.img, ...S.items.map(i => i.img)].filter(m => m && !pics.has(m.id) && !asked.has(m.id));
+  want.forEach(m => asked.add(m.id));
+  for (let k = 0; k < want.length; k += 15) {
+    const part = want.slice(k, k + 15);
+    try {
+      const o = await kv.get(part.flatMap(picKeys));
+      for (const m of part) { const d = picKeys(m).map(x => o[x] || '').join(''); if (d.startsWith('data:image/') && d.length === m.l) pics.set(m.id, d); }
+      if (S.bg && S.bg.img && part.some(m => m.id === S.bg.img.id)) backdrop();
+      for (const i of S.items) if (i.img && part.some(m => m.id === i.img.id)) paint(i);
+    } catch (e) { part.forEach(m => asked.delete(m.id)); }
+  }
+}
+const BGPARTS = 12;
+function shrink(file, bg) {
+  return new Promise((ok, no) => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onerror = () => { URL.revokeObjectURL(u); no(new Error('bad')); };
+    im.onload = () => {
+      const a = Math.min(im.naturalWidth, im.naturalHeight), c = document.createElement('canvas'), x = c.getContext('2d');
+      let out = '';
+      if (bg) {
+        for (const [h, q] of [[1280, .75], [1280, .6], [1080, .6], [960, .5], [800, .45], [640, .4], [480, .35]]) {
+          const k = Math.min(1, h / Math.max(im.naturalWidth, im.naturalHeight));
+          c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+          x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, c.width, c.height);
+          out = c.toDataURL('image/jpeg', q); if (out.length <= IMG * BGPARTS) break;
+        }
+        URL.revokeObjectURL(u); return out.length <= IMG * BGPARTS ? ok(out) : no(new Error('big'));
+      }
+      for (const [z, q] of [[168, .85], [168, .7], [144, .7], [128, .6], [112, .5], [80, .4]]) {
+        c.width = c.height = z; x.fillStyle = '#fff'; x.fillRect(0, 0, z, z); x.imageSmoothingQuality = 'high';
+        x.drawImage(im, (im.naturalWidth - a) / 2, (im.naturalHeight - a) / 2, a, a, 0, 0, z, z);
+        out = c.toDataURL('image/jpeg', q); if (out.length <= IMG * 3) break;
+      }
+      URL.revokeObjectURL(u); out.length <= IMG * 3 ? ok(out) : no(new Error('big'));
+    };
+    im.src = u;
+  });
+}
+let photoFor = null;
+function pickPhoto(id) { photoFor = id; $('file').value = ''; $('file').click(); }
+$('file').onchange = async () => {
+  const f = $('file').files[0], id = photoFor; if (!f || !id) return;
+  let d; try { d = await shrink(f, id === 'bg'); } catch (e) { return toast('Не получилось открыть эту картинку. Попробуйте JPG или PNG.'); }
+  toast('Сохраняю картинку…', null, null, true);
+  const m = { id: uid(), n: Math.ceil(d.length / IMG), l: d.length };
+  try { const ks = picKeys(m); for (let i = 0; i < ks.length; i++) await kv.set(ks[i], d.slice(i * IMG, (i + 1) * IMG)); }
+  catch (e) { return toast('Картинка не сохранилась. Проверьте связь и попробуйте ещё раз.'); }
+  pics.set(m.id, d);
+  if (id === 'bg') setBg({ img: m }); else look(id, { img: m });
+};
+// Ненужные картинки удаляем через сутки: до этого работает «Отменить»
+async function sweep() {
+  try {
+    const live = new Set([S.bg && S.bg.img, ...S.items.map(i => i.img)].filter(Boolean).map(m => m.id)), old = Date.now() - 864e5;
+    const ks = (await kv.keys()).filter(k => { const m = k.match(/^img_(\w+)_\d+$/); return m && !live.has(m[1]) && parseInt(m[1].slice(0, 8), 36) < old; });
+    if (ks.length) await kv.del(ks.slice(0, 100));
+  } catch (e) {}
 }
 
 /* ---------- Разбор ссылок ---------- */
@@ -162,21 +240,44 @@ function render() {
   T.scrollLeft = sl;
   const G = $('grid'); G.textContent = '';
   const list = visible(); list.forEach(i => G.append(tile(i)));
+  backdrop(); needPics();
   const E = $('empty'); E.hidden = !!list.length; E.textContent = '';
   if (!list.length) E.append(el('b', '', cur === 'all' ? 'Здесь будут ваши каналы' : 'В этой теме пока пусто'),
     cur === 'all' ? 'Нажмите + и вставьте ссылку на канал или @имя.' : 'Нажмите + или перетащите сюда ярлык из «Все».');
 }
-function tile(i) {
-  const b = el('button', 'tile'); b.dataset.id = i.id;
-  const ic = el('div', 'ico', [...i.name.replace(/^@/, '')][0]?.toUpperCase() || '?');
-  let h = 0; for (const c of i.url) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  ic.style.background = COLORS[h % COLORS.length];
-  if (i.user) {
+const colorOf = i => { if (i.color != null) return i.color % COLORS.length; let h = 0; for (const c of i.url) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % COLORS.length; };
+const first = t => window.Intl && Intl.Segmenter ? ([...new Intl.Segmenter('ru').segment(t)][0] || {}).segment || '' : [...t][0] || '';
+function icon(i, big) {
+  const own = i.img && pics.get(i.img.id);
+  const ic = el('div', 'ico' + (big ? ' big' : ''), i.emoji || first(i.name.replace(/^@/, '')).toUpperCase() || '?');
+  ic.style.background = COLORS[colorOf(i)];
+  if (i.emoji) ic.style.fontSize = '34px';
+  const src = own || (!i.emoji && !i.img && i.color == null && i.user ? 'https://t.me/i/userpic/320/' + i.user + '.jpg' : '');
+  if (src) {
     const im = new Image(); im.alt = ''; im.draggable = false; im.hidden = true;
     im.onload = () => { if (im.naturalWidth > 20) im.hidden = false; };
-    im.src = 'https://t.me/i/userpic/320/' + i.user + '.jpg';
-    ic.append(im);
+    im.src = src; ic.append(im);
   }
+  return ic;
+}
+const BGS = [['#dce8f4', 0], ['#e0eddb', 0], ['#f6e6d4', 0], ['#f1dfea', 0], ['#e3e0f3', 0],
+  ['#18222d', 1], ['#1c3d37', 1], ['linear-gradient(#2a6cb5,#12304f)', 1], ['linear-gradient(#6b4590,#20233f)', 1], ['linear-gradient(#bb5a34,#4f2038)', 1]];
+function backdrop() {
+  const m = document.querySelector('main'), b = S.bg, own = b && b.img && pics.get(b.img.id), p = b && BGS[b.c];
+  m.className = own ? 'dark photo' : p ? (p[1] ? 'dark' : 'lite') : '';
+  m.style.backgroundColor = p && p[0][0] === '#' ? p[0] : '';
+  m.style.backgroundImage = own ? `linear-gradient(#0005,#0005),url(${own})` : p && p[0][0] !== '#' ? p[0] : '';
+}
+const setBg = v => change(() => { if (v) S.bg = v; else delete S.bg; }, 'Фон изменён');
+function bgMenu() {
+  const g = el('div'); g.id = 'bgs';
+  BGS.forEach((b, k) => { const e = el('button'); e.style.background = b[0]; e.setAttribute('aria-label', 'Фон ' + (k + 1)); e.setAttribute('aria-pressed', !!S.bg && S.bg.c === k); e.onclick = () => { closeSheet(); setBg({ c: k }); }; g.append(e); });
+  sheet('Фон', g, row('Выбрать фото', () => pickPhoto('bg')), row('Вернуть обычный', () => setBg(null), { off: !S.bg }));
+}
+function paint(i) { const t = $('grid').querySelector(`[data-id="${i.id}"] .ico`); if (t) t.replaceWith(icon(i)); }
+function tile(i) {
+  const b = el('button', 'tile'); b.dataset.id = i.id;
+  const ic = icon(i);
   b.append(ic, el('div', 'lbl', i.name));
   b.onclick = () => { if (!skipClick) openCh(i); };
   return b;
@@ -241,8 +342,28 @@ function itemMenu(i) {
   sheet(i.name,
     row('Открыть канал', () => openCh(i)),
     row('Переименовать', () => { const n = inp(i.name); form('Название ярлыка', 'Сохранить', () => { const v = n.value.trim(); if (!v) return 'Введите название.'; closeSheet(); change(() => S.items.find(x => x.id === i.id).name = v); }, field('Название видите только вы', n)); n.focus(); }),
+    row('Изменить картинку', () => lookMenu(i)),
     row('Перенести в тему', () => sheet('Перенести в тему', ...[{ id: null, name: 'Без темы' }, ...S.tabs].map(t => row((t.id === i.tab ? '✓ ' : '') + t.name, () => moveTo(i.id, t.id))), row('+ Новая тема', () => tabForm(null, id => moveTo(i.id, id))))),
     row('Удалить ярлык', () => change(() => S.items = S.items.filter(x => x.id !== i.id), 'Ярлык удалён'), { danger: true }));
+}
+function look(id, v) {
+  const i = S.items.find(x => x.id === id); if (!i) return;
+  change(() => { delete i.img; delete i.emoji; delete i.color; Object.assign(i, v); }, 'Картинка изменена');
+}
+function lookMenu(i) {
+  sheet('Картинка ярлыка', icon(i, true),
+    row('Выбрать фото', () => pickPhoto(i.id)),
+    row('Эмодзи или буква на цветном фоне', () => emojiForm(i)),
+    row('Вернуть обычную', () => look(i.id, {}), { off: !i.img && !i.emoji && i.color == null }));
+}
+function emojiForm(i) {
+  const t = { ...i, color: colorOf(i) }; delete t.img;
+  const n = inp(i.emoji || '', 'Например, 📰', 20), box = el('div'), pick = el('div'); pick.id = 'pick';
+  const draw = () => { const g = first(n.value.trim()); if (g) t.emoji = g; else delete t.emoji; box.replaceChildren(icon(t, true)); [...pick.children].forEach((b, k) => b.setAttribute('aria-pressed', k === t.color)); };
+  COLORS.forEach((c, k) => { const b = el('button'); b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', 'Цвет ' + (k + 1)); b.onclick = () => { t.color = k; draw(); }; pick.append(b); });
+  n.oninput = draw; draw();
+  form('Эмодзи и цвет', 'Сохранить', () => { closeSheet(); look(i.id, t.emoji ? { emoji: t.emoji, color: t.color } : { color: t.color }); },
+    box, field('Эмодзи или буква. Если оставить пустым, будет первая буква названия', n), pick);
 }
 function moveTo(id, tab) {
   const i = S.items.find(x => x.id === id); if (!i || i.tab === tab) return;
@@ -275,8 +396,9 @@ $('more').onclick = () => {
   const t = S.tabs.find(x => x.id === cur), rows = [
     row('Сортировать по алфавиту', () => change(() => reorder([...visible()].sort((a, b) => a.name.replace(/^@/, '').localeCompare(b.name.replace(/^@/, ''), 'ru', { numeric: true, sensitivity: 'base' })).map(i => i.id)), 'Отсортировано'), { off: visible().length < 2 })];
   if (t) rows.push(...tabRows(t));
+  rows.push(row('Сменить фон', bgMenu));
   if (ver('8.0')) rows.push(row('Вынести на экран телефона', () => tg.addToHomeScreen()));
-  rows.push(row('Подсказка', () => sheet('Как пользоваться', ...['Нажмите на ярлык — откроется канал.', 'Удержите ярлык и отпустите — меню: переименовать, перенести, удалить.', 'Удержите и ведите пальцем — ярлык меняет место. Доведите до темы вверху — он перейдёт в неё.', 'Удержите тему — её меню.', 'Закрытый канал: скопируйте ссылку на любой его пост и вставьте сюда.'].map(x => el('p', 'note', x)))));
+  rows.push(row('Подсказка', () => sheet('Как пользоваться', ...['Нажмите на ярлык — откроется канал.', 'Удержите ярлык и отпустите — меню: переименовать, сменить картинку, перенести, удалить.', 'Удержите и ведите пальцем — ярлык меняет место. Доведите до темы вверху — он перейдёт в неё.', 'Удержите тему — её меню.', 'Фон меняется в меню ⋯.', 'Закрытый канал: скопируйте ссылку на любой его пост и вставьте сюда.'].map(x => el('p', 'note', x)))));
   sheet(t ? t.name : 'Все каналы', ...rows);
 };
 $('add').onclick = () => { if (ready) addForm(); };
@@ -345,7 +467,7 @@ document.addEventListener('contextmenu', e => {
 /* ---------- Запуск ---------- */
 async function start() {
   const E = $('empty'); E.hidden = false; E.textContent = 'Загрузка…';
-  try { const r = await load(); S = r.d; slot = r.s; ready = true; render(); }
+  try { const r = await load(); S = r.d; slot = r.s; ready = true; render(); setTimeout(sweep, 4000); }
   catch (e) { E.textContent = ''; const b = el('button', 'go', 'Повторить'); b.onclick = start; E.append(el('b', '', 'Не удалось загрузить список'), 'Ничего не потеряно. Проверьте связь.', el('p'), b); }
 }
 // Вернулись в приложение: подтянуть изменения с другого устройства
